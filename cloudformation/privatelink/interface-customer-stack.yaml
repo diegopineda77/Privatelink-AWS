@@ -1,0 +1,111 @@
+AWSTemplateFormatVersion: '2010-09-09'
+
+Description: |
+  PrivateLink Consumer - Interface VPC Endpoint.
+
+Parameters:
+
+  # =====================================
+  # PROJECT
+  # =====================================
+
+  ProjectName:
+    Type: String
+    Default: privatelink
+    MaxLength: 19
+    AllowedPattern: ^[a-zA-Z0-9-]+$
+    Description: Project name used for resource naming and tagging
+
+  # =====================================
+  # NETWORK
+  # =====================================
+
+  ConsumerVpcId:
+    Type: AWS::EC2::VPC::Id
+    Description: VPC A - Consumer
+
+  ConsumerSubnetIds:
+    Type: List<AWS::EC2::Subnet::Id>
+    Description: Private subnets for Interface Endpoint
+
+  # =====================================
+  # EC2 CONSUMER
+  # =====================================
+
+  ConsumerInstanceSG:
+    Type: AWS::EC2::SecurityGroup::Id
+    Description: Security Group attached to EC2-A
+
+  # =====================================
+  # PRIVATE LINK SERVICE
+  # =====================================
+
+  EndpointServiceName:
+    Type: String
+    Description: Service name obtained from Provider stack
+
+  # =====================================
+  # APPLICATION
+  # =====================================
+
+  ApplicationPort:
+    Type: Number
+    Default: 80
+    Description: TCP application port
+
+Resources:
+
+  # =====================================
+  # ENDPOINT SECURITY GROUP
+  # =====================================
+
+  ConsumerEndpointSG:
+    Type: AWS::EC2::SecurityGroup
+    Properties:
+      GroupDescription: Allow EC2-A to access PrivateLink
+      VpcId: !Ref ConsumerVpcId
+      SecurityGroupIngress:
+        - Description: Allow traffic from EC2-A
+          IpProtocol: tcp
+          FromPort: !Ref ApplicationPort
+          ToPort: !Ref ApplicationPort
+          SourceSecurityGroupId: !Ref ConsumerInstanceSG
+      Tags:
+        - Key: project
+          Value: !Ref ProjectName
+        - Key: Name
+          Value: !Sub ${ProjectName}-consumer-endpoint-sg
+
+  # =====================================
+  # INTERFACE VPC ENDPOINT
+  # =====================================
+
+  ConsumerVPCEndpoint:
+    Type: AWS::EC2::VPCEndpoint
+    Properties:
+      VpcEndpointType: Interface
+      VpcId: !Ref ConsumerVpcId
+      ServiceName: !Ref EndpointServiceName
+      SubnetIds: !Ref ConsumerSubnetIds
+      SecurityGroupIds:
+        - !GetAtt ConsumerEndpointSG.GroupId
+      PrivateDnsEnabled: false
+      Tags:
+        - Key: project
+          Value: !Ref ProjectName
+        - Key: Name
+          Value: !Sub ${ProjectName}-consumer-endpoint
+
+Outputs:
+
+  ProjectName:
+    Description: Project name
+    Value: !Ref ProjectName
+
+  ConsumerEndpointId:
+    Description: Interface VPC Endpoint ID
+    Value: !Ref ConsumerVPCEndpoint
+
+  ConsumerEndpointSecurityGroup:
+    Description: Endpoint Security Group
+    Value: !GetAtt ConsumerEndpointSG.GroupId

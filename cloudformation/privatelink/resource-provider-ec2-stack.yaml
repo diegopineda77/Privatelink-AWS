@@ -1,0 +1,157 @@
+
+AWSTemplateFormatVersion: '2010-09-09'
+
+Description: >
+  PrivateLink Resource Provider.
+  Publishes an EC2 instance using Resource Gateway
+  and Resource Configuration.
+
+Parameters:
+
+  # =====================================
+  # PROJECT
+  # =====================================
+
+  ProjectName:
+    Type: String
+    Default: privatelink
+    MaxLength: 19
+    AllowedPattern: '^[a-z0-9]+(-[a-z0-9]+)*$'
+    Description: Project name used for resource naming and tagging
+
+  # =====================================
+  # PROVIDER NETWORK
+  # =====================================
+
+  ProviderVpcId:
+    Type: AWS::EC2::VPC::Id
+    Description: VPC B - Provider
+
+  ProviderSubnetIds:
+    Type: List<AWS::EC2::Subnet::Id>
+    Description: Private subnets for Resource Gateway, preferably in different AZs
+
+  # =====================================
+  # PROVIDER EC2
+  # =====================================
+
+  ProviderInstancePrivateIp:
+    Type: String
+    Description: Private IP address of EC2-B
+
+  ProviderInstanceSG:
+    Type: AWS::EC2::SecurityGroup::Id
+    Description: Existing Security Group attached to EC2-B
+
+  # =====================================
+  # APPLICATION
+  # =====================================
+
+  ApplicationPort:
+    Type: Number
+    Default: 80
+    Description: TCP application port
+
+Resources:
+
+  # =====================================
+  # RESOURCE GATEWAY SECURITY GROUP
+  # =====================================
+
+  ResourceGatewaySG:
+    Type: AWS::EC2::SecurityGroup
+    Properties:
+      GroupDescription: !Sub '${ProjectName} Resource Gateway Security Group'
+      VpcId: !Ref ProviderVpcId
+      SecurityGroupEgress:
+        - Description: Allow traffic from gateway to EC2-B
+          IpProtocol: tcp
+          FromPort: !Ref ApplicationPort
+          ToPort: !Ref ApplicationPort
+          DestinationSecurityGroupId: !Ref ProviderInstanceSG
+      Tags:
+        - Key: project
+          Value: !Ref ProjectName
+        - Key: Name
+          Value: !Sub '${ProjectName}-resource-gateway-sg'
+
+  # =====================================
+  # RESOURCE GATEWAY
+  # =====================================
+
+  ResourceGateway:
+    Type: AWS::VpcLattice::ResourceGateway
+    Properties:
+      Name: !Sub '${ProjectName}-resource-gateway'
+      VpcIdentifier: !Ref ProviderVpcId
+      SubnetIds: !Ref ProviderSubnetIds
+      SecurityGroupIds:
+        - !GetAtt ResourceGatewaySG.GroupId
+      IpAddressType: IPV4
+      Tags:
+        - Key: project
+          Value: !Ref ProjectName
+        - Key: Name
+          Value: !Sub '${ProjectName}-resource-gateway'
+
+  # =====================================
+  # RESOURCE CONFIGURATION
+  # =====================================
+
+  EC2ResourceConfiguration:
+    Type: AWS::VpcLattice::ResourceConfiguration
+    Properties:
+      Name: !Sub '${ProjectName}-ec2-resource'
+      ResourceConfigurationType: SINGLE
+      ResourceGatewayId: !GetAtt ResourceGateway.Id
+      ResourceConfigurationDefinition:
+        IpResource: !Ref ProviderInstancePrivateIp
+      ProtocolType: TCP
+      PortRanges:
+        - !Sub '${ApplicationPort}'
+      Tags:
+        - Key: project
+          Value: !Ref ProjectName
+        - Key: Name
+          Value: !Sub '${ProjectName}-ec2-resource'
+
+  # =====================================
+  # ALLOW RESOURCE GATEWAY TO EC2-B
+  # =====================================
+
+  AllowResourceGatewayToEC2:
+    Type: AWS::EC2::SecurityGroupIngress
+    Properties:
+      GroupId: !Ref ProviderInstanceSG
+      Description: Allow PrivateLink Resource Gateway to access EC2-B
+      IpProtocol: tcp
+      FromPort: !Ref ApplicationPort
+      ToPort: !Ref ApplicationPort
+      SourceSecurityGroupId: !GetAtt ResourceGatewaySG.GroupId
+
+Outputs:
+
+  ProjectName:
+    Description: Project name
+    Value: !Ref ProjectName
+
+  ResourceGatewayId:
+    Description: Resource Gateway ID
+    Value: !GetAtt ResourceGateway.Id
+
+  ResourceGatewaySecurityGroupId:
+    Description: Resource Gateway Security Group
+    Value: !GetAtt ResourceGatewaySG.GroupId
+
+  ResourceConfigurationId:
+    Description: Resource Configuration ID
+    Value: !GetAtt EC2ResourceConfiguration.Id
+
+  ResourceConfigurationArn:
+    Description: Resource Configuration ARN for Consumer stack
+    Value: !GetAtt EC2ResourceConfiguration.Arn
+
+  ProviderInstancePrivateIp:
+    Description: Published EC2 private IP
+    Value: !Ref ProviderInstancePrivateIp
+

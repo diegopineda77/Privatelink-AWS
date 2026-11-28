@@ -1,0 +1,117 @@
+
+AWSTemplateFormatVersion: '2010-09-09'
+
+Description: >
+  PrivateLink Consumer - Connect EC2 to RDS
+  using a VPC Lattice Resource Endpoint.
+
+Parameters:
+
+  # =====================================
+  # PROJECT
+  # =====================================
+
+  ProjectName:
+    Type: String
+    Default: privatelink
+    MaxLength: 19
+    AllowedPattern: '^[a-z0-9]+(-[a-z0-9]+)*$'
+    Description: Project name used for resource naming and tagging
+
+  # =====================================
+  # CONSUMER NETWORK
+  # =====================================
+
+  ConsumerVpcId:
+    Type: AWS::EC2::VPC::Id
+    Description: VPC A - Consumer
+
+  ConsumerSubnetIds:
+    Type: List<AWS::EC2::Subnet::Id>
+    Description: Private subnets for Resource Endpoint
+
+  # =====================================
+  # EC2 CONSUMER
+  # =====================================
+
+  ConsumerInstanceSG:
+    Type: AWS::EC2::SecurityGroup::Id
+    Description: Security Group attached to EC2-A
+
+  # =====================================
+  # RESOURCE CONFIGURATION
+  # =====================================
+
+  RDSResourceConfigurationArn:
+    Type: String
+    Description: ARN obtained from Provider stack
+
+  # =====================================
+  # DATABASE
+  # =====================================
+
+  DatabasePort:
+    Type: Number
+    Default: 3306
+    Description: RDS listener port (3306 MySQL / 5432 PostgreSQL)
+
+Resources:
+
+  # =====================================
+  # RESOURCE ENDPOINT SECURITY GROUP
+  # =====================================
+
+  ConsumerResourceEndpointSG:
+    Type: AWS::EC2::SecurityGroup
+    Properties:
+      GroupDescription: !Sub '${ProjectName} Resource Endpoint SG'
+      VpcId: !Ref ConsumerVpcId
+      SecurityGroupIngress:
+        - Description: Allow database traffic from EC2-A
+          IpProtocol: tcp
+          FromPort: !Ref DatabasePort
+          ToPort: !Ref DatabasePort
+          SourceSecurityGroupId: !Ref ConsumerInstanceSG
+      Tags:
+        - Key: project
+          Value: !Ref ProjectName
+        - Key: Name
+          Value: !Sub '${ProjectName}-resource-endpoint-sg'
+
+  # =====================================
+  # RESOURCE VPC ENDPOINT
+  # =====================================
+
+  ConsumerResourceEndpoint:
+    Type: AWS::EC2::VPCEndpoint
+    Properties:
+      VpcEndpointType: Resource
+      VpcId: !Ref ConsumerVpcId
+      SubnetIds: !Ref ConsumerSubnetIds
+      ResourceConfigurationArn: !Ref RDSResourceConfigurationArn
+      SecurityGroupIds:
+        - !GetAtt ConsumerResourceEndpointSG.GroupId
+      Tags:
+        - Key: project
+          Value: !Ref ProjectName
+        - Key: Name
+          Value: !Sub '${ProjectName}-rds-resource-endpoint'
+
+Outputs:
+
+  ProjectName:
+    Description: Project name
+    Value: !Ref ProjectName
+
+  ConsumerResourceEndpointId:
+    Description: Resource Endpoint ID
+    Value: !Ref ConsumerResourceEndpoint
+
+  ConsumerResourceEndpointSG:
+    Description: Resource Endpoint Security Group
+    Value: !GetAtt ConsumerResourceEndpointSG.GroupId
+
+  RDSResourceConfigurationArn:
+    Description: Connected RDS Resource Configuration
+    Value: !Ref RDSResourceConfigurationArn
+

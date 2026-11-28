@@ -1,18 +1,30 @@
 AWSTemplateFormatVersion: '2010-09-09'
 
+Description: |
+  Base scenario for deploying VPCs, EC2 instances, RDS, and S3 resources.
+
 Parameters:
+  # =====================================
+  # PROJECT
+  # =====================================
   ProjectName:
     Type: String
     Default: basescenario
+    MaxLength: 19
+    AllowedPattern: ^[a-zA-Z0-9-]+$
+    Description: Project name used for resource naming and tagging
+
+  # =====================================
+  # USE PUBLIC PARAMETERS IN PARAMETER STORE
+  # =====================================
 
   TemplatesBucketUrl:
     Type: AWS::SSM::Parameter::Value<String>
     Default: /basescenario/TemplatesBucketUrl
 
-  # Use public parameters in Parameter Store
   AmiId:
-    Type: AWS::SSM::Parameter::Value<AWS::EC2::Image::Id>
-    Default: /aws/service/ami-amazon-linux-latest/al2023-ami-kernel-default-x86_64
+    Type: AWS::EC2::Image::Id
+    Description: Select the AMI ID for the EC2 instance
 
   RdsBPasswordParameterName:
     Type: String
@@ -21,9 +33,16 @@ Parameters:
     Type: String
     Default: '1'
 
+  ApplicationPort:
+    Type: Number
+    Default: 80
+    Description: TCP port exposed by the provider application on EC2-B
+
 Resources:
 
-  # create VPC-A and B its networking resources and SG
+  # =====================================
+  # VPC-A AND B ITS NETWORKING RESOURCES AND SG
+  # =====================================
 
   VpcA:
     Type: AWS::CloudFormation::Stack
@@ -61,13 +80,15 @@ Resources:
         - Key: project
           Value: !Ref ProjectName
 
-  # create EC2 instances in VPC-A and B and asociate them with their respective security groups
+  # =====================================
+  # PROVIDER EC2 INSTANCES IN VPC
+  # =====================================
 
   Ec2A:
     Type: AWS::CloudFormation::Stack
     Metadata:
       com.aws.cloudformation.Context:
-        why: Deploys EC2 instance for VPC-A.
+        why: Deploys the provider EC2 instance for VPC-A.
     DeletionPolicy: Delete
     UpdateReplacePolicy: Delete
     Properties:
@@ -76,6 +97,12 @@ Resources:
         SubnetId: !GetAtt VpcA.Outputs.SubnetId
         AmiId: !Ref AmiId
         SecurityGroupId: !GetAtt VpcA.Outputs.SecurityGroupId
+        S3BucketName: !Ref AppBucket
+        UserData: !Base64 |
+          #!/bin/bash
+          echo "Welcome OK from $(hostname -f) - $(hostname -I)" | sudo tee /var/www/html/index.html
+          sudo systemctl enable httpd
+          sudo systemctl start httpd
       Tags:
         - Key: Name
           Value: EC2-A
@@ -86,7 +113,7 @@ Resources:
     Type: AWS::CloudFormation::Stack
     Metadata:
       com.aws.cloudformation.Context:
-        why: Deploys EC2 instance for VPC-B.
+        why: Deploys the provider EC2 instance for VPC-B.
     DeletionPolicy: Delete
     UpdateReplacePolicy: Delete
     Properties:
@@ -95,13 +122,121 @@ Resources:
         SubnetId: !GetAtt VpcB.Outputs.SubnetId
         AmiId: !Ref AmiId
         SecurityGroupId: !GetAtt VpcB.Outputs.SecurityGroupId
+        UserData: !Base64 |
+          #!/bin/bash
+          echo "Welcome OK from $(hostname -f) - $(hostname -I)" | sudo tee /var/www/html/index.html
+          sudo systemctl enable httpd
+          sudo systemctl start httpd
       Tags:
         - Key: Name
-          Value: EC2-B
+          Value: EC2-B1
         - Key: project
           Value: !Ref ProjectName
 
-  # Create a RDS instance in VPC-B and create a security group to allow access from EC2-B
+  Ec2C:
+    Type: AWS::CloudFormation::Stack
+    Metadata:
+      com.aws.cloudformation.Context:
+        why: Deploys the provider EC2 instance for VPC-B.
+    DeletionPolicy: Delete
+    UpdateReplacePolicy: Delete
+    Properties:
+      TemplateURL: !Sub ${TemplatesBucketUrl}/ec2.yaml
+      Parameters:
+        SubnetId: !GetAtt VpcB.Outputs.Subnet2Id
+        AmiId: !Ref AmiId
+        SecurityGroupId: !GetAtt VpcB.Outputs.SecurityGroupId
+        UserData: !Base64 |
+          #!/bin/bash
+          echo "Welcome OK from $(hostname -f) - $(hostname -I)" | sudo tee /var/www/html/index.html
+          sudo systemctl enable httpd
+          sudo systemctl start httpd
+      Tags:
+        - Key: Name
+          Value: EC2-B2
+        - Key: project
+          Value: !Ref ProjectName
+
+  AllowNLBSubnet1ToEC2B:
+    Type: AWS::EC2::SecurityGroupIngress
+    Properties:
+      GroupId: !GetAtt VpcB.Outputs.SecurityGroupId
+      Description: Allow application traffic from NLB subnet 1
+      IpProtocol: tcp
+      FromPort: !Ref ApplicationPort
+      ToPort: !Ref ApplicationPort
+      CidrIp: !GetAtt VpcB.Outputs.SubnetCidr
+
+  AllowNLBSubnet2ToEC2B:
+    Type: AWS::EC2::SecurityGroupIngress
+    Properties:
+      GroupId: !GetAtt VpcB.Outputs.SecurityGroupId
+      Description: Allow application traffic from NLB subnet 2
+      IpProtocol: tcp
+      FromPort: !Ref ApplicationPort
+      ToPort: !Ref ApplicationPort
+      CidrIp: !GetAtt VpcB.Outputs.Subnet2Cidr
+
+  # =====================================
+  # INTERNAL NLB FOR THE VPC-B EC2 PROVIDER
+  # =====================================
+
+  PrivateNLB:
+    Type: AWS::ElasticLoadBalancingV2::LoadBalancer
+    Properties:
+      Name: !Sub ${ProjectName}-provider-nlb
+      Type: network
+      Scheme: internal
+      IpAddressType: ipv4
+      Subnets:
+        - !GetAtt VpcB.Outputs.SubnetId
+        - !GetAtt VpcB.Outputs.Subnet2Id
+      LoadBalancerAttributes:
+      - Key: load_balancing.cross_zone.enabled
+        Value: "true"  
+      Tags:
+        - Key: project
+          Value: !Ref ProjectName
+        - Key: Name
+          Value: !Sub ${ProjectName}-provider-nlb
+
+  EC2BTargetGroup:
+    Type: AWS::ElasticLoadBalancingV2::TargetGroup
+    Properties:
+      Name: !Sub ${ProjectName}-ec2b-targets
+      VpcId: !GetAtt VpcB.Outputs.VpcId
+      TargetType: instance
+      Protocol: TCP
+      Port: !Ref ApplicationPort
+      Targets:
+        - Id: !GetAtt Ec2B.Outputs.InstanceId
+          Port: !Ref ApplicationPort
+        - Id: !GetAtt Ec2C.Outputs.InstanceId
+          Port: !Ref ApplicationPort
+      HealthCheckProtocol: TCP
+      HealthCheckPort: traffic-port
+      HealthCheckEnabled: true
+      HealthyThresholdCount: 3
+      UnhealthyThresholdCount: 3
+      Tags:
+        - Key: project
+          Value: !Ref ProjectName
+        - Key: Name
+          Value: !Sub ${ProjectName}-ec2b-targets
+
+  NLBListener:
+    Type: AWS::ElasticLoadBalancingV2::Listener
+    Properties:
+      LoadBalancerArn: !Ref PrivateNLB
+      Protocol: TCP
+      Port: !Ref ApplicationPort
+      DefaultActions:
+        - Type: forward
+          TargetGroupArn: !Ref EC2BTargetGroup
+
+  # =====================================
+  # RDS INSTANCE IN VPC-B AND CREATE A SECURITY GROUP TO ALLOW ACCESS FROM EC2-B
+  # =====================================
 
   RdsB:
     Type: AWS::RDS::DBInstance
@@ -153,7 +288,9 @@ Resources:
         - Key: project
           Value: !Ref ProjectName
 
-  # create S3 bucket for application data
+  # =====================================
+  # S3 BUCKET FOR APPLICATION DATA
+  # =====================================
 
   AppBucket:
     Type: AWS::S3::Bucket
@@ -173,4 +310,29 @@ Resources:
         Status: Enabled
       Tags:
         - Key: project
-          Value: !Ref ProjectName  
+          Value: !Ref ProjectName
+
+Outputs:
+  ConsumerVpcId:
+    Description: VPC ID to pass to the separate PrivateLink consumer stack
+    Value: !GetAtt VpcA.Outputs.VpcId
+
+  ConsumerSubnet1Id:
+    Description: First private VPC-A subnet ID
+    Value: !GetAtt VpcA.Outputs.SubnetId
+
+  ConsumerSubnet2Id:
+    Description: Second private VPC-A subnet ID
+    Value: !GetAtt VpcA.Outputs.Subnet2Id
+
+  ConsumerSecurityGroupId:
+    Description: VPC-A security group ID for the consumer stack
+    Value: !GetAtt VpcA.Outputs.SecurityGroupId
+
+  ProviderNLBArn:
+    Description: NLB ARN to pass to the separate PrivateLink provider stack
+    Value: !Ref PrivateNLB
+
+  ProviderNLBDNSName:
+    Description: Internal NLB DNS name
+    Value: !GetAtt PrivateNLB.DNSName

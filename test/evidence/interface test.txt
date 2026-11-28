@@ -1,0 +1,22 @@
+[root@ip-10-10-1-66 ~]# curl -i http://vpce-0ae9320f3228be9fb-97oct3p9.vpce-svc-0dd9893d6f31b3185.us-east-2.vpce.amazonaws.com/
+HTTP/1.1 200 OK
+Date: Sat, 28 Nov 2026 16:04:37 GMT
+Server: Apache/2.4.71 (Amazon Linux)
+Last-Modified: Sat, 28 Nov 2026 15:44:09 GMT
+ETag: "49-661580c2b5e03"
+Accept-Ranges: bytes
+Content-Length: 73
+Content-Type: text/html; charset=UTF-8
+
+Welcome OK from ip-10-20-1-236.us-east-2.compute.internal - 10.20.1.236 
+
+[root@ip-10-10-1-66 ~]# curl -i http://vpce-0ae9320f3228be9fb-97oct3p9.vpce-svc-0dd9893d6f31b3185.us-east-2.vpce.amazonaws.com/health
+HTTP/1.1 200 OK
+Date: Sat, 28 Nov 2026 16:05:10 GMT
+Server: Apache/2.4.71 (Amazon Linux)
+Last-Modified: Sat, 28 Nov 2026 02:06:50 GMT
+ETag: "3-6614ca139cf9e"
+Accept-Ranges: bytes
+Content-Length: 3
+
+OK
