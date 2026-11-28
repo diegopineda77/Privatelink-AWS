@@ -1,0 +1,149 @@
+
+AWSTemplateFormatVersion: '2010-09-09'
+
+Description: >
+  PrivateLink Provider - Publish private RDS
+  using VPC Lattice Resource Gateway and ARN Configuration.
+
+Parameters:
+
+  # =====================================
+  # PROJECT
+  # =====================================
+
+  ProjectName:
+    Type: String
+    Default: privatelink
+    MaxLength: 19
+    AllowedPattern: '^[a-z0-9]+(-[a-z0-9]+)*$'
+    Description: Project name used for resource naming and tagging
+
+  # =====================================
+  # PROVIDER NETWORK
+  # =====================================
+
+  ProviderVpcId:
+    Type: AWS::EC2::VPC::Id
+    Description: VPC B - Provider
+
+  ProviderSubnetIds:
+    Type: List<AWS::EC2::Subnet::Id>
+    Description: Private subnets for Resource Gateway in different AZs
+
+  # =====================================
+  # RDS CONFIGURATION
+  # =====================================
+
+  RDSInstanceArn:
+    Type: String
+    Description: ARN of the private RDS DB instance
+
+  RDSSecurityGroupId:
+    Type: AWS::EC2::SecurityGroup::Id
+    Description: Existing Security Group attached to RDS
+
+  DatabasePort:
+    Type: Number
+    Default: 3306
+    Description: RDS listener port (3306 MySQL / 5432 PostgreSQL)
+
+Resources:
+
+  # =====================================
+  # RESOURCE GATEWAY SECURITY GROUP
+  # =====================================
+
+  ResourceGatewaySG:
+    Type: AWS::EC2::SecurityGroup
+    Properties:
+      GroupDescription: !Sub '${ProjectName} Resource Gateway SG'
+      VpcId: !Ref ProviderVpcId
+      SecurityGroupEgress:
+        - Description: Allow traffic to RDS
+          IpProtocol: tcp
+          FromPort: !Ref DatabasePort
+          ToPort: !Ref DatabasePort
+          DestinationSecurityGroupId: !Ref RDSSecurityGroupId
+      Tags:
+        - Key: project
+          Value: !Ref ProjectName
+        - Key: Name
+          Value: !Sub '${ProjectName}-resource-gateway-sg'
+
+  # =====================================
+  # RESOURCE GATEWAY
+  # =====================================
+
+  ResourceGateway:
+    Type: AWS::VpcLattice::ResourceGateway
+    Properties:
+      Name: !Sub '${ProjectName}-rds-resource-gateway'
+      VpcIdentifier: !Ref ProviderVpcId
+      SubnetIds: !Ref ProviderSubnetIds
+      SecurityGroupIds:
+        - !GetAtt ResourceGatewaySG.GroupId
+      IpAddressType: IPV4
+      Tags:
+        - Key: project
+          Value: !Ref ProjectName
+        - Key: Name
+          Value: !Sub '${ProjectName}-rds-resource-gateway'
+
+  # =====================================
+  # RDS RESOURCE CONFIGURATION
+  # =====================================
+
+  RDSResourceConfiguration:
+    Type: AWS::VpcLattice::ResourceConfiguration
+    Properties:
+      Name: !Sub '${ProjectName}-rds-resource'
+      ResourceConfigurationType: ARN
+      ResourceGatewayId: !GetAtt ResourceGateway.Id
+      ResourceConfigurationDefinition:
+        ArnResource: !Ref RDSInstanceArn
+      Tags:
+        - Key: project
+          Value: !Ref ProjectName
+        - Key: Name
+          Value: !Sub '${ProjectName}-rds-resource'
+
+  # =====================================
+  # ALLOW RESOURCE GATEWAY TO RDS
+  # =====================================
+
+  AllowResourceGatewayToRDS:
+    Type: AWS::EC2::SecurityGroupIngress
+    Properties:
+      GroupId: !Ref RDSSecurityGroupId
+      Description: Allow PrivateLink Resource Gateway to access RDS
+      IpProtocol: tcp
+      FromPort: !Ref DatabasePort
+      ToPort: !Ref DatabasePort
+      SourceSecurityGroupId: !GetAtt ResourceGatewaySG.GroupId
+
+Outputs:
+
+  ProjectName:
+    Description: Project name
+    Value: !Ref ProjectName
+
+  ResourceGatewayId:
+    Description: Resource Gateway ID
+    Value: !GetAtt ResourceGateway.Id
+
+  ResourceGatewaySecurityGroupId:
+    Description: Resource Gateway Security Group ID
+    Value: !GetAtt ResourceGatewaySG.GroupId
+
+  RDSResourceConfigurationId:
+    Description: RDS Resource Configuration ID
+    Value: !GetAtt RDSResourceConfiguration.Id
+
+  RDSResourceConfigurationArn:
+    Description: Resource Configuration ARN for Consumer
+    Value: !GetAtt RDSResourceConfiguration.Arn
+
+  RDSInstanceArn:
+    Description: Published RDS ARN
+    Value: !Ref RDSInstanceArn
+

@@ -14,7 +14,9 @@ Parameters:
 
 Resources:
 
-  # create VPC and its networking resources
+  # =====================================
+  # VPC AND ITS NETWORKING RESOURCES
+  # =====================================
 
   MyVPC:
     Metadata:
@@ -29,9 +31,11 @@ Resources:
       EnableDnsHostnames: true
       Tags:
         - Key: Name
-          Value: !Ref VpcName  
+          Value: !Ref VpcName
 
-  # create private subnet and route table
+  # =====================================
+  # PRIVATE SUBNETS
+  # =====================================
 
   PrivateSubnet:
     Type: AWS::EC2::Subnet
@@ -59,6 +63,10 @@ Resources:
         - Key: Name
           Value: !Sub ${VpcName}-private
 
+  # =====================================
+  # PRIVATE ROUTE TABLES
+  # =====================================
+
   PrivateRouteTable:
     Type: AWS::EC2::RouteTable
     Properties:
@@ -79,7 +87,9 @@ Resources:
       SubnetId: !Ref PrivateSubnet2
       RouteTableId: !Ref PrivateRouteTable
 
-  # create security group for EC2 instances
+  # =====================================
+  # SECURITY GROUP FOR EC2 INSTANCES
+  # =====================================
 
   MySecurityGroup:
     Metadata:
@@ -93,7 +103,7 @@ Resources:
       VpcId: !Ref MyVPC
       Tags:
         - Key: Name
-          Value: !Sub '${VpcName}-EC2-SG'  
+          Value: !Sub '${VpcName}-EC2-SG'
 
 Outputs:
   VpcId:
@@ -102,9 +112,15 @@ Outputs:
   SubnetId:
     Description: The ID of the first private subnet
     Value: !Ref PrivateSubnet
+  SubnetCidr:
+    Description: CIDR of the first private subnet
+    Value: !Ref PrivateSubnetCidr
   Subnet2Id:
     Description: The ID of the second private subnet
     Value: !Ref PrivateSubnet2
+  Subnet2Cidr:
+    Description: CIDR of the second private subnet
+    Value: !Ref PrivateSubnet2Cidr
   SecurityGroupId:
     Description: The ID of the Security Group
     Value: !Ref MySecurityGroup

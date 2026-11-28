@@ -1,0 +1,64 @@
+AWSTemplateFormatVersion: '2010-09-09'
+
+Description: PrivateLink provider endpoint service and permissions.
+
+Parameters:
+  # =====================================
+  # PROJECT
+  # =====================================
+  ProjectName:
+    Type: String
+    Default: privatelink
+    MaxLength: 19
+    AllowedPattern: '^[a-zA-Z0-9-]+$'
+    Description: Project name used for resource naming and tagging
+
+  # =====================================
+  # NETWORK
+  # =====================================
+
+  ProviderNLBArn:
+    Type: String
+    Description: ARN of the provider Network Load Balancer
+
+Resources:
+
+  # =====================================
+  # ENDPOINT SERVICE
+  # =====================================
+
+  PrivateLinkEndpointService:
+    Type: AWS::EC2::VPCEndpointService
+    Properties:
+      AcceptanceRequired: false
+      NetworkLoadBalancerArns:
+        - !Ref ProviderNLBArn
+      Tags:
+        - Key: project
+          Value: !Ref ProjectName
+        - Key: Name
+          Value: !Sub ${ProjectName}-endpoint-service
+
+  # =====================================
+  # ENDPOINT PERMISSIONS
+  # =====================================
+
+  EndpointServicePermissions:
+    Type: AWS::EC2::VPCEndpointServicePermissions
+    Properties:
+      ServiceId: !Ref PrivateLinkEndpointService
+      AllowedPrincipals:
+        - !Sub arn:${AWS::Partition}:iam::${AWS::AccountId}:root
+
+Outputs:
+  ProjectName:
+    Description: Project name
+    Value: !Ref ProjectName
+
+  EndpointServiceId:
+    Description: Endpoint Service ID
+    Value: !Ref PrivateLinkEndpointService
+
+  EndpointServiceName:
+    Description: Service name required by the consumer
+    Value: !Sub "com.amazonaws.vpce.${AWS::Region}.${PrivateLinkEndpointService}"

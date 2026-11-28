@@ -9,7 +9,22 @@ Parameters:
   SecurityGroupId:
     Type: AWS::EC2::SecurityGroup::Id
 
+  UserData:
+    Type: String
+
+  S3BucketName:
+    Type: String
+    Default: ''
+
+Conditions:
+  HasS3Bucket: !Not [!Equals [!Ref S3BucketName, '']]
+
 Resources:
+
+  # =====================================
+  # EC2 IAM ROLE AND INSTANCE PROFILE
+  # =====================================
+
   MyEC2Role:
     Metadata:
       com.aws.cloudformation.Context:
@@ -38,6 +53,31 @@ Resources:
       Roles:
         - !Ref MyEC2Role
 
+  S3BucketAccessPolicy:
+    Type: AWS::IAM::Policy
+    Condition: HasS3Bucket
+    Properties:
+      PolicyName: !Sub '${AWS::StackName}-s3-bucket-access'
+      Roles:
+        - !Ref MyEC2Role
+      PolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Action:
+              - s3:ListBucket
+            Resource: !Sub 'arn:${AWS::Partition}:s3:::${S3BucketName}'
+          - Effect: Allow
+            Action:
+              - s3:GetObject
+              - s3:PutObject
+              - s3:DeleteObject
+            Resource: !Sub 'arn:${AWS::Partition}:s3:::${S3BucketName}/*'
+
+  # =====================================
+  # EC2 INSTANCE 
+  # =====================================
+
   MyEC2:
     Metadata:
       com.aws.cloudformation.Context:
@@ -53,8 +93,9 @@ Resources:
       SubnetId: !Ref SubnetId
       SecurityGroupIds:
         - !Ref SecurityGroupId
-      UserData:
-        Fn::Base64: |
-          #!/bin/bash
-          set -e
-          dnf install -y mariadb105  
+      UserData: !Ref UserData
+
+Outputs:
+  InstanceId:
+    Description: ID of the EC2 instance
+    Value: !Ref MyEC2

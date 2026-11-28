@@ -1,0 +1,32 @@
+Parameters:
+  ProjectName:
+    Type: String
+    Default: privatelink
+
+  VpcAId:
+    Type: AWS::EC2::VPC::Id
+
+  PrivateRouteTableIds:
+    Type: String
+    Description: ID de la Route Table privada (ej. rtb-0123456789abcdef0)
+
+Resources:
+
+  S3GatewayEndpoint:
+    Type: AWS::EC2::VPCEndpoint
+    Properties:
+      VpcEndpointType: Gateway
+      VpcId: !Ref VpcAId
+      ServiceName: !Sub com.amazonaws.${AWS::Region}.s3
+      RouteTableIds: 
+        - !Ref PrivateRouteTableIds
+      Tags:
+        - Key: project
+          Value: !Ref ProjectName
+        - Key: Name
+          Value: !Sub '${ProjectName}-vpc-a-s3-gateway-endpoint'
+
+Outputs:
+  S3GatewayEndpointId:
+    Description: S3 Gateway Endpoint ID
+    Value: !Ref S3GatewayEndpoint
