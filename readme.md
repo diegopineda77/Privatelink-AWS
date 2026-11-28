@@ -45,17 +45,24 @@ If you are reviewing this project for the first time, the recommended order is:
 │   │    ├── main.yaml
 │   │    └── vpc.yaml
 │   ├── privatelink/
+│   │    ├── gateway-s3-stack.yaml
+│   │    ├── interface-customer-stack.yaml
+│   │    ├── interface-provider-stack.yaml
+│   │    ├── resource-customer-ec2-stack.yaml
+│   │    ├── resource-customer-rds-stack.yaml
+│   │    ├── resource-provider-ec2-stack.yaml
+│   │    └── resource-provider-rds-stack.yaml
 │   └── README.md
 │
 ├── terraform/
-│   ├── main.tf
-│   ├── variables.tf
-│   ├── outputs.tf
-│   ├── providers.tf
+│   └── README.md
+│
+├── test/
+│   ├── evidence/
+│   ├── tests.txt
 │   └── README.md
 │
 ├── DBScripts.txt
-├── tests.md
 ├── PrivateLink.drawio.png
 └── README.md
 ```
